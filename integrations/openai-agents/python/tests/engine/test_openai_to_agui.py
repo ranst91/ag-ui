@@ -16,6 +16,8 @@ items use the SDK's own item classes so the isinstance dispatch is real.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from types import SimpleNamespace
@@ -702,6 +704,26 @@ def test_tool_output_pydantic_model_serializes_its_fields():
     events = _drive(engine, _run_item(item))
     assert _types(events) == [EventType.TOOL_CALL_RESULT]
     assert __import__("json").loads(events[0].content) == {"city": "Cairo", "temp": 30}
+
+
+@pytest.mark.parametrize("wrap", [lambda m: [m], lambda m: {"days": [m]}], ids=["list", "dict"])
+def test_tool_output_with_nested_pydantic_models_serializes_their_fields(wrap):
+    # A tool typed -> list[Weather] hands the SDK a plain list of models.
+    class Weather(BaseModel):
+        city: str
+        temp: int
+
+    engine = OpenAIToAGUITranslator()
+    item = ToolCallOutputItem(
+        agent=_AGENT,
+        raw_item={"type": "function_call_output", "call_id": "call_1", "output": "ignored"},
+        output=wrap(Weather(city="Cairo", temp=30)),
+    )
+    events = _drive(engine, _run_item(item))
+    assert _types(events) == [EventType.TOOL_CALL_RESULT]
+    expected = wrap({"city": "Cairo", "temp": 30})
+    assert json.loads(events[0].content) == expected
+    assert json.loads(engine.build_messages_snapshot().messages[-1].content) == expected
 
 
 def test_reasoning_auto_closes_when_text_output_starts():

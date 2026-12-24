@@ -72,6 +72,20 @@ def read_attr(obj: Any, name: str) -> Any:
     return getattr(obj, name, None)
 
 
+def _json_default(value: Any) -> Any:
+    """json.dumps fallback: a pydantic model's fields, else str(value)."""
+    # Pydantic models are a common tool return type, alone or inside a list or
+    # dict; serialize their fields rather than falling through to an opaque
+    # quoted repr.
+    model_dump = getattr(value, "model_dump", None)
+    if callable(model_dump):
+        try:
+            return model_dump()
+        except Exception as exc:  # noqa: BLE001 — never let stringification raise
+            logger.debug("model_dump() failed during stringification: %s", exc)
+    return str(value)
+
+
 def to_string(value: Any) -> str:
     """Best-effort stringification for tool outputs and content payloads.
 
@@ -85,16 +99,8 @@ def to_string(value: Any) -> str:
         return ""
     if isinstance(value, str):
         return value
-    # Pydantic models are a common tool return type; serialize their fields
-    # rather than falling through to an opaque quoted repr via default=str.
-    model_dump = getattr(value, "model_dump", None)
-    if callable(model_dump):
-        try:
-            value = model_dump()
-        except Exception as exc:  # noqa: BLE001 — never let stringification raise
-            logger.debug("model_dump() failed during stringification: %s", exc)
     try:
-        return json.dumps(value, default=str)
+        return json.dumps(value, default=_json_default)
     except (TypeError, ValueError):
         return str(value)
 
